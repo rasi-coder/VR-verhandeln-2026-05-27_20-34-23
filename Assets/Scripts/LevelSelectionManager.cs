@@ -23,7 +23,7 @@ public class LevelSelectionManager : MonoBehaviour
 
     public void ToggleAnswerLength(bool isOn)
     {
-        LevelSelector.LongAnswers = isOn;
+        LevelSelector.LongAnswers = !isOn;
         Debug.Log("Long answers: " + isOn);
     }
 }

@@ -1,7 +1,9 @@
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.UI;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using TMPro;
 
@@ -149,6 +151,15 @@ public class NegotiationManager : MonoBehaviour
         StartCoroutine(StartFeedback());
     }
 
+    private void SetSubtitleText(string text)
+    {
+        if (subtitleText == null) return;
+        subtitleText.text = text;
+        Canvas.ForceUpdateCanvases();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(
+            subtitleText.transform.parent.GetComponent<RectTransform>());
+    }
+
     public void ToggleSubtitles()
     {
         if (subtitleText != null)
@@ -167,7 +178,7 @@ public class NegotiationManager : MonoBehaviour
     private IEnumerator SendToOpenRouter(string userMessage)
     {
         if (subtitleText != null)
-            subtitleText.text = "Frau Schneider denkt nach...";
+            SetSubtitleText("Frau Schneider denkt nach...");
 
         conversationHistory.Add(new Message {
             role = "user",
@@ -208,20 +219,17 @@ public class NegotiationManager : MonoBehaviour
             });
 
             if (subtitleText != null)
-                subtitleText.text = cleanedReply;
+                SetSubtitleText(cleanedReply);
 
             Debug.Log("Frau Schneider: " + cleanedReply);
-            StartCoroutine(SpeakText(cleanedReply));
-
-            if (isEnd)
-                StartCoroutine(StartFeedback());
+            StartCoroutine(SpeakText(cleanedReply, isEnd));
         }
         else
         {
             Debug.LogError("Error: " + www.error);
             Debug.LogError("Response: " + www.downloadHandler.text);
             if (subtitleText != null)
-                subtitleText.text = "Verbindungsfehler. Bitte versuchen Sie es erneut.";
+                SetSubtitleText("Verbindungsfehler. Bitte versuchen Sie es erneut.");
         }
     }
 
@@ -250,7 +258,7 @@ public class NegotiationManager : MonoBehaviour
         string transcriptStr = transcript.ToString();
 
         if (subtitleText != null)
-            subtitleText.text = transcriptStr;
+            SetSubtitleText(transcriptStr);
 
         string feedbackPrompt = LoadPrompt("PromptFeedback")
             .Replace("{{TRANSCRIPT}}", transcriptStr);
@@ -295,11 +303,12 @@ public class NegotiationManager : MonoBehaviour
                 out List<string> improvementQuotes);
 
             if (subtitleText != null)
-                subtitleText.text = ApplyHighlights(transcriptStr, positiveQuotes, improvementQuotes);
+                SetSubtitleText(ApplyHighlights(transcriptStr, positiveQuotes, improvementQuotes));
 
             if (feedbackText != null)
                 feedbackText.text = feedbackBody;
 
+            SaveConversationLog(transcriptStr, feedbackBody, positiveQuotes, improvementQuotes);
             Debug.Log("Feedback: " + feedbackBody);
         }
         else
@@ -364,7 +373,7 @@ public class NegotiationManager : MonoBehaviour
         return transcript;
     }
 
-    private IEnumerator SpeakText(string text)
+    private IEnumerator SpeakText(string text, bool thenStartFeedback = false)
     {
         TTSRequest ttsRequest = new TTSRequest { input = text };
         string jsonBody = JsonUtility.ToJson(ttsRequest);
@@ -397,7 +406,54 @@ public class NegotiationManager : MonoBehaviour
         else
         {
             Debug.LogError("TTS Fehler: " + www.error);
-            Debug.LogError("TTS Response: " + www.downloadHandler.text);
         }
+
+        if (thenStartFeedback)
+            StartCoroutine(StartFeedback());
+    }
+
+    private void SaveConversationLog(string transcript, string feedback,
+        List<string> positiveQuotes, List<string> improvementQuotes)
+    {
+        #if UNITY_EDITOR
+        string logDir = Path.Combine(Application.dataPath, "..", "Logs");
+        #else
+        string logDir = Path.Combine(Application.persistentDataPath, "Logs");
+        #endif
+        Directory.CreateDirectory(logDir);
+
+        string timestamp = System.DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+        string variant = LevelSelector.SelectedPromptVariant;
+        string filename = $"Gespraech_{variant}_{timestamp}.txt";
+        string path = Path.Combine(logDir, filename);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("=== Gesprächsprotokoll ===");
+        sb.AppendLine($"Datum: {System.DateTime.Now:dd.MM.yyyy HH:mm}");
+        sb.AppendLine($"Schwierigkeitsgrad: {variant}");
+        sb.AppendLine();
+        sb.AppendLine(transcript);
+
+        sb.AppendLine("=== Feedback ===");
+        sb.AppendLine(feedback);
+
+        if (positiveQuotes.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("++ Positive Momente:");
+            foreach (string q in positiveQuotes)
+                sb.AppendLine("  + " + q);
+        }
+
+        if (improvementQuotes.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("~~ Verbesserungspotenzial:");
+            foreach (string q in improvementQuotes)
+                sb.AppendLine("  ~ " + q);
+        }
+
+        File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        Debug.Log("Gesprächsprotokoll gespeichert: " + path);
     }
 }
